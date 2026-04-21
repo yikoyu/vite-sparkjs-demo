@@ -1,11 +1,12 @@
 <script lang="ts" setup>
-import { onMounted, onUnmounted, shallowRef, useTemplateRef } from 'vue'
+import { onMounted, onUnmounted, useTemplateRef } from 'vue'
 
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import Stats from 'three/addons/libs/stats.module.js';
 import * as THREE from 'three'
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark'
 
-const SPLAT_URL_0 = import.meta.env.BASE_URL + 'butterfly.spz'
+// const SPLAT_URL = import.meta.env.BASE_URL + 'butterfly.spz'
 
 // https://huggingface.co/datasets/Voxel51/gaussian_splatting/resolve/main/FO_dataset/train/point_cloud/iteration_30000/point_cloud.ply
 // const SPLAT_URL = import.meta.env.BASE_URL + 'train_iteration_30000.ply'
@@ -14,7 +15,12 @@ const SPLAT_URL_0 = import.meta.env.BASE_URL + 'butterfly.spz'
 // const SPLAT_URL = import.meta.env.BASE_URL + 'train_iteration_7000.spz'
 
 // https://huggingface.co/datasets/Voxel51/gaussian_splatting/resolve/main/FO_dataset/playroom/point_cloud/iteration_7000/point_cloud.ply
-const SPLAT_URL = import.meta.env.BASE_URL + 'playroom_iteration_30000.spz'
+// const SPLAT_URL = import.meta.env.BASE_URL + 'playroom_iteration_30000.spz'
+const SPLAT_URL = import.meta.env.BASE_URL + 'playroom_iteration_30000-lod.rad'
+
+// const SPLAT_URL = import.meta.env.BASE_URL + 'playroom_iteration_30000.spz'
+// const SPLAT_URL = import.meta.env.BASE_URL + 'drjohnson_iteration_30000-lod.rad'
+// const SPLAT_URL = import.meta.env.BASE_URL + 'drjohnson_iteration_30000.spz'
 
 let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene<THREE.Object3DEventMap> | null = null
@@ -22,11 +28,8 @@ let camera: THREE.PerspectiveCamera | null = null
 let controls: OrbitControls | null = null
 let spark: SparkRenderer | null = null
 let splatMesh: SplatMesh | null = null
+let stats: Stats | null = null
 
-let fpsFrameCount = 0
-let fpsSampleStart = 0
-
-const fps = shallowRef(0)
 const threeRenderRef = useTemplateRef<HTMLDivElement>('threeRenderRef')
 
 /**
@@ -58,7 +61,7 @@ function init() {
   )
   // 把相机放在 3D 空间的某个位置, x(左右), y(上下), z(前后 朝向屏幕外是正，屏幕里是负)
   camera.position.set(0, 0, 0);
-  camera.position.x = - Math.PI / 4
+  camera.position.x = - Math.PI / 2
 
   // 3. 添加轨道控制器
   controls = new OrbitControls(camera, renderer.domElement);
@@ -70,11 +73,24 @@ function init() {
   spark = new SparkRenderer({
     renderer,
     // lodSplatCount: 200_000,
-    // lodSplatCount: 500_000,
+    // lodSplatCount: 200_000,
   })
   scene.add(spark)
 
-  splatMesh = new SplatMesh({ url: SPLAT_URL, lod: true })
+  console.time('SplatMesh loaded')
+  splatMesh = new SplatMesh({
+    url: SPLAT_URL,
+    lod: true,
+    paged: true,
+    onLoad: () => {
+      console.timeEnd('SplatMesh loaded')
+
+      setTimeout(() => {
+        stats = new Stats();
+        threeRenderRef.value?.appendChild(stats.dom)
+      }, 2000)
+    }
+  })
   // x：上下翻转（抬头 / 低头）
   // y：左右转向（左转 / 右转）
   // z：顺时针 / 逆时针旋转（歪头）
@@ -85,22 +101,9 @@ function init() {
   scene.add(splatMesh)
 
 
-  renderer.setAnimationLoop((time) => {
-    if (fpsSampleStart === 0) {
-      fpsSampleStart = time
-    }
-
-    fpsFrameCount += 1
-    const elapsed = time - fpsSampleStart
-
-    // Update the HUD a few times per second instead of every frame.
-    if (elapsed >= 500) {
-      fps.value = Math.round((fpsFrameCount * 1000) / elapsed)
-      fpsFrameCount = 0
-      fpsSampleStart = time
-    }
-
+  renderer.setAnimationLoop(() => {
     controls?.update();
+    stats?.update();
 
     if (scene && camera) {
       renderer?.render(scene, camera)
@@ -122,9 +125,7 @@ onUnmounted(() => {
   renderer = null
   spark = null
   splatMesh = null
-  fps.value = 0
-  fpsFrameCount = 0
-  fpsSampleStart = 0
+  stats = null
 })
 
 function handleResize() {
@@ -144,7 +145,6 @@ onMounted(() => {
 <template>
   <div class="spark-demo">
     <div ref="threeRenderRef" class="spark-demo__canvas"></div>
-    <div class="spark-demo__fps">{{ fps }} FPS</div>
   </div>
 </template>
 
@@ -155,20 +155,5 @@ onMounted(() => {
 
 .spark-demo__canvas {
   min-height: 100vh;
-}
-
-.spark-demo__fps {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  z-index: 1;
-  padding: 6px 10px;
-  border-radius: 999px;
-  background: rgba(8, 10, 18, 0.72);
-  color: #f8fafc;
-  font: 600 12px/1 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
-  letter-spacing: 0.08em;
-  pointer-events: none;
-  user-select: none;
 }
 </style>
